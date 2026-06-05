@@ -1,0 +1,67 @@
+version: '3.8'
+
+services:
+  # PostgreSQL with PostGIS for spatial queries
+  db:
+    image: postgis/postgis:15-3.3
+    container_name: mutual_aid_db
+    environment:
+      POSTGRES_USER: mutual_aid
+      POSTGRES_PASSWORD: mutual_aid_pass
+      POSTGRES_DB: mutual_aid
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mutual_aid"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # FastAPI Backend
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: mutual_aid_backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://mutual_aid:mutual_aid_pass@db:5432/mutual_aid
+      SECRET_KEY: "your-secret-key-change-in-production"
+      DEBUG: "True"
+      FRONTEND_URL: "http://localhost:3000"
+      UPLOAD_DIR: "/app/uploads"
+    volumes:
+      - ./backend:/app
+      - uploads_data:/app/uploads
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Next.js Frontend
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: "http://localhost:8000"
+    container_name: mutual_aid_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: "http://localhost:8000"
+      NEXT_PUBLIC_SOCKET_URL: "http://localhost:8000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  uploads_data:
